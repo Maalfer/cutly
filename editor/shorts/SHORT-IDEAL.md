@@ -121,6 +121,9 @@ python editor/shorts/subtitular.py quemar editor/videos-editados/short_<Titulo>_
 - **Se dibuja con Pillow** (`pip install pillow`) y se superpone con ffmpeg: el `drawtext`/libass de ffmpeg se
   cuelga en Windows por fontconfig.
 - **Revisión obligatoria antes de quemar:** un subtítulo mal escrito no se puede arreglar después sin rehacer el vídeo.
+- **Si reeditas el vídeo, `preparar` retranscribe** (2026-11-23): compara la fecha de la transcripción con la del vídeo.
+  Antes se reutilizaba la transcripción antigua y los subtítulos volvían a incluir los cuatro lapsus recién cortados.
+  La transcripción de `verificar_short.py` no sirve para subtitular: va en `_verificacion.json`, no en `_transcripcion.json`.
 
 ## 7. Errores ya cometidos (no repetir)
 | Error | Consecuencia | Regla |
@@ -135,5 +138,6 @@ python editor/shorts/subtitular.py quemar editor/videos-editados/short_<Titulo>_
 | Cara recortada a 648 px con la caja de subtítulos en la unión | los subtítulos casi le tapaban la boca | banda de 760 (`formato.BANDA_CARA`); la caja sigue a la unión |
 | Umbral único de voz (−38 dB) al apretar pausas | se comió "que estén" y la "s" de "Si quieres…", palabras dichas flojas | histéresis en `mascara_voz` + `analizar_fusion.py comprobar` (no a ojo) |
 | `subtitular.py preparar` con una transcripción normal al lado (la de verificar) | subtítulos sin puntuar, frases pegadas | solo reutiliza las de modo subtítulos; verificar escribe `_verificacion.json` |
+| Reeditar el vídeo y preparar subtítulos sin más | se reutiliza la transcripción vieja: vuelven los lapsus ya cortados | `hay_que_retranscribir()` compara mtimes antes de reutilizar (test en `pruebas/test_subtitular.py`) |
 | Cambiar el nombre de salida porque cutly estudio tenía el vídeo abierto | dos Shorts del mismo vídeo en Resultados | mismo nombre siempre; ver METODOLOGIA-FUSION-CARA.md §5 |
 | Retirar un bloque 30 ms antes de que entre el siguiente | la caja parpadeaba 2-3 fotogramas en cada cambio de bloque | el siguiente entra en el mismo fotograma en que sale el anterior (corregido en `subtitular.py`; medido: 0 huecos) |

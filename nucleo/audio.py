@@ -22,24 +22,36 @@ def energia(a, muestras=160):
     return rms, hf
 
 
-def mascara_voz(rms, hf, umbral_rms=-38.0, umbral_hf=-42.0, min_tramas=6, debil_rms=-50.0, debil_hf=-55.0):
+def mascara_voz(rms, hf, umbral_rms=-38.0, umbral_hf=-42.0, min_tramas=6, debil_rms=-50.0, debil_hf=-55.0,
+                max_extension=20):
     """Voz por ventana, con histéresis:
     1. voz FUERTE: rms > umbral_rms o hf > umbral_hf (para no perder sibilantes);
-    2. cada racha fuerte se EXTIENDE hacia los dos lados mientras haya voz DÉBIL (rms > debil_rms o hf > debil_hf);
+    2. cada racha fuerte se EXTIENDE hacia los dos lados mientras haya voz DÉBIL (rms > debil_rms o hf > debil_hf),
+       como máximo `max_extension` ventanas (200 ms) a cada lado;
     3. se quitan las rachas (ya extendidas) de menos de `min_tramas` ventanas (con 10 ms: < 60 ms = chasquidos).
     Sin el paso 2 se perdían palabras dichas flojas, que la máscara tomaba por pausa y `apretar` quitaba: "que estén"
-    (−34 a −44 dB) en "los equipos que estén conectados", la "s" inicial de "Si quieres…", la "-ta" de "ochenta". El
-    umbral débil queda ~20 dB sobre el ruido de fondo (≈ −70 dB) y solo crece desde voz fuerte contigua, así que el
-    ruido suelto no cuenta como voz. Umbrales absolutos medidos en la grabación de cara del usuario (micro de
-    escritorio, sin normalizar)."""
-    v = (rms > umbral_rms) | (hf > umbral_hf)
+    (−34 a −44 dB) en "los equipos que estén conectados", la "s" inicial de "Si quieres…", la "-ta" de "ochenta".
+    El TOPE es obligatorio (medido en permisos 2026-11-23): el ruido de sala de esa grabación está a −45…−50 dB rms,
+    es decir por encima del umbral débil, y sin tope la histéresis se pegaba 1,8 s a la primera palabra («También»,
+    «Si quieres…»). `apretar` lo respetaba y el Short acababa con pausas de respiro de 1,8 s. Umbrales absolutos
+    medidos en la grabación de cara del usuario (micro de escritorio, sin normalizar)."""
+    fuerte = (rms > umbral_rms) | (hf > umbral_hf)
+    v = fuerte.copy()
     n = len(v)
     debil = (rms > debil_rms) | (hf > debil_hf)
-    for k in range(1, n):                     # hacia delante: la cola floja de cada racha
-        if not v[k] and v[k - 1] and debil[k]:
+    # Se mide desde la última trama FUERTE, no desde la última extendida: si no, el ruido sigue "contagiando" la
+    # extensión indefinidamente. La cola floja de una sílaba cabe en 200 ms; el ruido previo, no.
+    ultima = -max_extension - 1
+    for k in range(n):                        # hacia delante: la cola floja de cada racha
+        if fuerte[k]:
+            ultima = k
+        elif debil[k] and k - ultima <= max_extension:
             v[k] = True
-    for k in range(n - 2, -1, -1):            # hacia atrás: el arranque flojo
-        if not v[k] and v[k + 1] and debil[k]:
+    primera = n + max_extension
+    for k in range(n - 1, -1, -1):            # hacia atrás: el arranque flojo
+        if fuerte[k]:
+            primera = k
+        elif debil[k] and primera - k <= max_extension:
             v[k] = True
     i = 0                                     # chasquidos: DESPUÉS de extender (una sílaba floja suelta, p. ej. el
     while i < n:                              # "que" de "que estén", es una racha fuerte corta que solo se ve

@@ -64,12 +64,18 @@ class ProcesoPty(QObject):
                     break
                 continue
             if datos:
-                self.salida.emit(datos)
+                try:
+                    self.salida.emit(datos)
+                except RuntimeError:
+                    break
             elif not self.vivo():
                 break
         codigo = self._p.exitstatus if self._p.exitstatus is not None else -1
         self._liberar()
-        self.terminado.emit(codigo)
+        try:
+            self.terminado.emit(codigo)
+        except RuntimeError:
+            pass
 
     def _liberar(self):
         """Cierra el pseudo-terminal (pywinpty abre sockets internos que, si no, quedan abiertos)."""
@@ -107,5 +113,7 @@ class ProcesoPty(QObject):
                 self._p.terminate(force=True)
             except Exception:
                 pass
+        if self._hilo is not None and self._hilo.is_alive():
+            self._hilo.join(timeout=3)
         if self._p is not None and (self._hilo is None or not self._hilo.is_alive()):
             self._liberar()

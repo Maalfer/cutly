@@ -1,20 +1,69 @@
 {
- "_comentario": "Correcciones de Whisper para los subtítulos: [regex, texto correcto]. La regex se busca sin distinguir mayúsculas sobre el texto de la transcripción. Se aplican por frase para no romper palabras normales: 'cal' solo es 'Kali' detrás de 'máquina'. Solo términos y errores GENERALES (que se repetirán en otros vídeos): un error de una frase concreta se corrige a mano en el .subtitulos.json al revisar. Los textos correctos de aquí se pasan además a Whisper como vocabulario en transcribir.py --subtitulos. Añade cada término nuevo que veas mal escrito.",
- "reemplazos": [
-  ["\\b(reversell|reversal|riversale|reverse ?shel|reverseshell|reverse shell)\\b", "reverse shell"],
-  ["\\bm[aá]quina (cal|kal|cali|calí)\\b", "máquina Kali"],
-  ["\\bkali\\b", "Kali"],
-  ["\\bnetcat\\b", "Netcat"],
-  ["\\bnet cat\\b", "Netcat"],
-  ["\\bssh\\b", "SSH"],
-  ["\\bcomando (id|ide)\\b", "comando ID"],
-  ["\\bporto\\b", "puerto"],
-  ["\\bip\\b", "IP"],
-  ["\\bnmap\\b", "nmap"],
-  ["\\bsshpass\\b", "sshpass"],
-  ["\\bpowershell\\b", "PowerShell"],
-  ["\\bmass ?scan\\b", "Masscan"],
-  ["\\b(read|real|red|re) ?limit\\b", "rate limit"],
-  ["\\bcon un (cad|cap|gat|kat)\\b", "con un cat"]
- ]
+  "_comentario": "Correcciones de Whisper para los subtítulos: [regex, texto correcto]. La regex se busca sin distinguir mayúsculas sobre el texto de la transcripción. Se aplican por frase para no romper palabras normales: 'cal' solo es 'Kali' detrás de 'máquina'. Solo términos y errores GENERALES (que se repetirán en otros vídeos): un error de una frase concreta se corrige a mano en el .subtitulos.json al revisar. Los textos correctos de aquí se pasan además a Whisper como vocabulario en transcribir.py --subtitulos. Añade cada término nuevo que veas mal escrito.",
+  "reemplazos": [
+    [
+      "\\b(reversell|reversal|riversale|reverse ?shel|reverseshell|reverse shell)\\b",
+      "reverse shell"
+    ],
+    [
+      "\\bm[aá]quina (cal|kal|cali|calí)\\b",
+      "máquina Kali"
+    ],
+    [
+      "\\bkali\\b",
+      "Kali"
+    ],
+    [
+      "\\bnetcat\\b",
+      "Netcat"
+    ],
+    [
+      "\\bnet cat\\b",
+      "Netcat"
+    ],
+    [
+      "\\bssh\\b",
+      "SSH"
+    ],
+    [
+      "\\bcomando (id|ide)\\b",
+      "comando ID"
+    ],
+    [
+      "\\bporto\\b",
+      "puerto"
+    ],
+    [
+      "\\bip\\b",
+      "IP"
+    ],
+    [
+      "\\bnmap\\b",
+      "nmap"
+    ],
+    [
+      "\\bsshpass\\b",
+      "sshpass"
+    ],
+    [
+      "\\bpowershell\\b",
+      "PowerShell"
+    ],
+    [
+      "\\bmass ?scan\\b",
+      "Masscan"
+    ],
+    [
+      "\\b(read|real|red|re) ?limit\\b",
+      "rate limit"
+    ],
+    [
+      "\\bcon un (cad|cap|gat|kat)\\b",
+      "con un cat"
+    ],
+    [
+      "\\bde (rif|rift)\\b",
+      "de read"
+    ]
+  ]
 }

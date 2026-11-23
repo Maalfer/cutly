@@ -2,11 +2,12 @@
 import os
 import tempfile
 import unittest
+from unittest import mock
 
 import numpy as np
 
 import util  # noqa: F401  (rutas)
-from nucleo import audio, ffmpeg, formato, series, subtitulos, transcripcion
+from nucleo import audio, cortes, ffmpeg, formato, series, subtitulos, transcripcion
 from nucleo.archivos import escribir_json
 from nucleo.archivos import leer_texto as leer
 
@@ -46,6 +47,18 @@ class Audio(unittest.TestCase):
         self.assertTrue(v[0:58].all())
         self.assertTrue(v[60:100].all())
         self.assertFalse(v[100:].any())                   # el ruido de fondo no se pega
+
+    def test_mascara_no_absorbe_ruido_largo_antes_de_la_voz(self):
+        """Regresión permisos 2026-11-23: 1,8 s de ruido de sala a -46 dB justo antes de «También». Sin tope de
+        extensión la histéresis lo contaba como voz y apretar dejaba una pausa de 1,8 s en el Short final."""
+        rms = np.full(260, -80.0)             # 2,6 s de silencio
+        hf = np.full(260, -80.0)
+        rms[80:260] = -46                     # 1,8 s de ruido de fondo continuo
+        rms[260 - 30:260] = -20               # voz fuerte al final
+        v = audio.mascara_voz(rms, hf)
+        self.assertTrue(v[230:].all())        # la voz y su arranque flojo, enteros
+        self.assertEqual(v[:210].sum(), 0)    # el ruido de 1,8 s NO es voz
+        self.assertTrue(v[210:230].any())     # como máximo 200 ms de arranque flojo
 
     def test_mascara_respeta_sibilante_por_alta_frecuencia(self):
         rms = np.full(20, -60.0)
@@ -196,6 +209,20 @@ class Subtitulos(unittest.TestCase):
         bl = [{"palabras": [[0, 1, "reversell"]], "texto": "reverse shell"}]
         est = subtitulos.linea_de_tiempo(bl, 2.0)
         self.assertEqual(est[-2][1][1], ["reverse", "shell"])
+
+
+class Cortes(unittest.TestCase):
+    def test_anotar_sigue_siendo_append_y_apretar_sigue_disponible(self):
+        """Regresion 2026-11-23: al mover `apretar` a nucleo/cortes.py se sobrescribio `anotar`, y tres
+        scripts (short_desde_toma, aplicar_zoom, normalizar_audio) dejaron de poder registrar cortes."""
+        self.assertTrue(callable(cortes.anotar))
+        self.assertTrue(callable(cortes.apretar))
+        with tempfile.TemporaryDirectory() as tmp:
+            ruta = os.path.join(tmp, "_cortes.log")
+            with mock.patch.object(cortes, "LOG", ruta):
+                cortes.anotar("primera\n")
+                cortes.anotar("segunda\n")
+            self.assertEqual(leer(ruta), "primera\nsegunda\n")
 
 
 if __name__ == "__main__":

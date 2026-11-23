@@ -31,7 +31,7 @@ import unicodedata
 import numpy as np
 
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..")))
-from nucleo import archivos, audio, formato, medios, series, subtitulos, transcripcion  # noqa: E402
+from nucleo import archivos, audio, formato, lapsos, medios, series, subtitulos, transcripcion  # noqa: E402
 from nucleo.ffmpeg import FFMPEG  # noqa: E402
 from nucleo.rutas import COMUN, CRUDO  # noqa: E402
 
@@ -166,6 +166,30 @@ def informe(a):
                         break
         p("\n## 4. Avisos de edición\n" + ("\n".join(avisos) if avisos else "- Ninguno detectado automáticamente "
                                             "(revisa igualmente la tabla: una toma repetida puede no empezar igual)."))
+        # 4b. Lapsus: comparar con la transcripción SIN VAD/contexto (ver nucleo/lapsos.py).
+        #     El VAD de Whisper fusiona tomas repetidas; esa es la causa del error del gancho de 2026-11-23.
+        if a.sin_fusion:
+            sf = transcripcion.palabras(transcripcion.cargar_segmentos(a.sin_fusion))
+            cand = lapsos.candidatos([(w[0], w[1], w[2]) for w in words], sf)
+            lineas = []
+            for r in cand["repeticiones"][:8]:
+                lineas.append(f"- **Repetida** «{r['texto']}» en {', '.join(f'{t:.1f}s' for t in r['tiempos'][:4])} "
+                              f"→ quédate con la ÚLTIMA; corta la anterior completa.")
+            for t_ in cand["titubeos"][:8]:
+                lineas.append(f"- **Titubeo** ({t_['tipo']}) «{t_['texto']}» en {t_['inicio']:.1f}–{t_['fin']:.1f}s "
+                              f"→ revisa con `energia.py` y corta solo lo que no aporte.")
+            for f_ in cand["fusionadas"][:8]:
+                lineas.append(f"- **Fusionada por Whisper**: «{f_['texto']}» en {f_['inicio']:.1f}–{f_['fin']:.1f}s "
+                              f"aparece en la transcripción sin VAD pero NO en la normal → toma repetida o falso arranque. "
+                              f"Confirma con `energia.py` antes de cortar.")
+            for d in cand["duraciones_anomalas"][:8]:
+                lineas.append(f"- **Duración anómala**: «{d[2]}» {d[0]:.1f}–{d[1]:.1f}s ({d[3]}s) → Whiper fusionó "
+                              f"silencio u otra toma; revisa con `energia.py`.")
+            p("\n## 4b. Lapsus, tomas repetidas y tartamudeos (transcripción sin fusión)\n" +
+              ("\n".join(lineas) if lineas else "- Ninguno detectado."))
+        elif words:
+            p("\n## 4b. Lapsus, tomas repetidas y tartamudeos\n- No analizado: pasa `--sin-fusion` con la salida de "
+              "`editor/comun/transcribir_sin_fusion.py`. La transcripción normal oculta las tomas repetidas.")
     p("\n## Siguiente paso\nEscribe el plan (`fusion_plan.json`) emparejando cada bloque de voz bueno con su momento de "
       "pantalla, afina cada corte con `editor/comun/energia.py` y construye con `fusionar_cara_pantalla.py`.")
     out = "\n".join(L) + "\n"
@@ -210,9 +234,9 @@ def comprobar(a):
         if op == "insert":
             extra.append(f"{donde}: «{po}»")
         elif op == "replace" and difflib.SequenceMatcher(None, "".join(e[i0:i1]), "".join(o[j0:j1])).ratio() >= 0.6:
-            variantes.append(f"{donde}: «{pe}» ≈ «{po}»")
+            variantes.append(f"{donde}: «{pe}» ~= «{po}»")
         else:
-            faltan.append(f"hacia {donde}: plan «{pe}» → resultado «{po}»")
+            faltan.append(f"hacia {donde}: plan «{pe}» -> resultado «{po}»")
     print(f"coincidencia {sm.ratio() * 100:.1f} % ({len(esperado)} palabras en el plan, {len(obtenido)} en el Short)")
     for x in variantes:
         print(f"  variante de Whisper (ok): {x}")
@@ -285,6 +309,7 @@ def main():
     i.add_argument("cara")
     i.add_argument("pantalla")
     i.add_argument("--trans", help="JSON de transcribir.py sobre CARA")
+    i.add_argument("--sin-fusion", help="JSON de transcribir_sin_fusion.py sobre CARA: expone tomas repetidas que el VAD fusionó")
     i.add_argument("--salida")
     i.set_defaults(f=informe)
     h = sub.add_parser("hojas", help="hojas de contacto de la pantalla para el mapa")

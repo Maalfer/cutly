@@ -30,55 +30,13 @@ import subprocess
 import sys
 
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..")))
-from nucleo import archivos, audio, formato, medios  # noqa: E402
+from nucleo import archivos, audio, cortes, formato, medios  # noqa: E402
+from nucleo.cortes import apretar, mascara_voz  # noqa: E402  (reexportados: los tests los usan desde aquí)
 from nucleo.ffmpeg import FFMPEG, ruta_temporal, salida_atomica  # noqa: E402
 
 FPS = formato.FPS
 W, H = formato.ANCHO, formato.ALTO
 q = formato.cuantizar
-
-
-def mascara_voz(cara):
-    """Voz cada 10 ms en el audio de la cara (nucleo.audio: rms > -38 dB o alta frecuencia > -42 dB, para no comerse
-    una 's' final; sin chasquidos de < 60 ms)."""
-    return audio.mascara_voz(*audio.energia(medios.audio_mono(cara)))
-
-
-def apretar(tramos, voz, pausa_max, m_antes, m_despues):
-    """Estilo del usuario (medido comparando con su re-edición): fuera TODA pausa entre frases de más de
-    `pausa_max`; se deja `m_antes` antes de cada arranque y `m_despues` tras cada final. Un tramo sin voz
-    (p. ej. una espera dramática) desaparece. La pantalla de cada trozo sale del mismo mapeo lineal del tramo,
-    así que la sincronía se mantiene."""
-    out = []
-    for t in tramos:
-        a0, a1 = t["a0"], t["a1"]
-        if t.get("apretar") is False:
-            # Bordes afinados a mano (p. ej. una sílaba final floja que la máscara toma por chasquido): tal cual.
-            out.append(dict(t))
-            continue
-        idx = [k for k in range(int(a0 * 100), int(a1 * 100)) if k < len(voz) and voz[k]]
-        if not idx:
-            print(f"  (tramo sin voz eliminado: {a0:.2f}-{a1:.2f}s {t.get('nota', '')})")
-            continue
-        grupos, ini, prev = [], idx[0], idx[0]
-        for k in idx[1:]:
-            if (k - prev) / 100 > pausa_max:
-                grupos.append((ini, prev))
-                ini = k
-            prev = k
-        grupos.append((ini, prev))
-        for g0, g1 in grupos:
-            s = max(a0, g0 / 100 - m_antes)
-            e = min(a1, (g1 + 1) / 100 + m_despues)
-            if e - s < 2 / FPS:
-                continue
-            piece = dict(t, a0=s, a1=e)
-            if t["abajo"] == "pant":
-                vel = (t["p1"] - t["p0"]) / (a1 - a0)
-                piece["p0"] = t["p0"] + (s - a0) * vel
-                piece["p1"] = t["p0"] + (e - a0) * vel
-            out.append(piece)
-    return out
 
 
 def main():
@@ -92,6 +50,8 @@ def main():
     pantalla_y = plan.get("pantalla_y", padtop)
     bajo = H - padtop
     ap = plan.get("apretar", {"pausa_max": 0.25, "margen_antes": 0.04, "margen_despues": 0.06})
+    # "micro_fundido": false deja el audio intacto en los bordes (para el vídeo crudo fusionado, sin ningún corte).
+    micro = plan.get("micro_fundido", True)
     tramos = plan["tramos"]
     if ap:
         tramos = apretar(tramos, mascara_voz(plan["cara"]), ap["pausa_max"], ap["margen_antes"], ap["margen_despues"])
@@ -120,10 +80,11 @@ def main():
         cont_prev = i > 0 and abs(q(tramos[i - 1]["a1"]) - a0) < 1e-6
         cont_next = i + 1 < len(tramos) and abs(q(tramos[i + 1]["a0"]) - a1) < 1e-6
         af = f"[0:a]atrim=start={a0:.6f}:end={a1:.6f},asetpts=PTS-STARTPTS"
-        if not cont_prev:
-            af += ",afade=t=in:d=0.015"
-        if not cont_next:
-            af += f",afade=t=out:st={d - 0.015:.6f}:d=0.015"
+        if micro:
+            if not cont_prev:
+                af += ",afade=t=in:d=0.015"
+            if not cont_next:
+                af += f",afade=t=out:st={d - 0.015:.6f}:d=0.015"
         fil.append(af + f",apad,atrim=end_sample={round(d * 48000)}[a{i}]")
     n = len(tramos)
     total = sum(t["_d"] for t in tramos)
@@ -154,14 +115,17 @@ def main():
             # volumen del usuario: ~-14 LUFS (lo subió +5 dB a mano). Normalización LINEAL en dos pasadas (misma
             # ganancia en todo el vídeo, sin compresión) con techo de -1 dBTP para no saturar como el ajuste a mano.
             m = audio.medir_sonoridad(intermedio, f"loudnorm=I={lufs}:TP=-1:LRA=11:print_format=json")
-            an = audio.filtro_normalizar(m, lufs)
+            # `tp` configurable: el pico REAL tras codificar AAC suele quedar ~0,7 dB por encima del
+            # objetivo de loudnorm (medido: TP=-1 -> -0,3 dBTP). Bajarlo a -1.2 deja el pico final
+            # por debajo de -0,5 dBTP sin sacar el LUFS de la banda -15..-13.
+            an = audio.filtro_normalizar(m, lufs, tp=plan.get("tp", -1))
             salida_atomica([FFMPEG, "-v", "error", "-y", "-i", intermedio, "-c:v", "copy", "-af", an, "-ar",
                             "48000", "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart"], plan["salida"],
                            check=True)
         finally:                                    # falle lo que falle, el intermedio no se queda suelto
             if os.path.exists(intermedio):
                 os.remove(intermedio)
-        print(f"volumen: {m['input_i']} LUFS -> {lufs} LUFS (techo -1 dBTP)")
+        print(f"volumen: {m['input_i']} LUFS -> {lufs} LUFS (techo {plan.get('tp', -1)} dBTP)")
     tot = 0
     for i, t in enumerate(tramos):
         abajo = (f"pantalla {t['p0']:.2f}-{t['p1']:.2f}s x{t['_vel']:.2f}" if t["abajo"] == "pant"

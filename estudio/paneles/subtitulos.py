@@ -10,7 +10,7 @@ Teclado: Ctrl+S guarda; Ctrl+Intro en una fila salta a ese momento del vídeo (e
 import glob
 import os
 
-from PySide6.QtCore import QFileSystemWatcher, Qt, Signal
+from PySide6.QtCore import QFileSystemWatcher, Qt, QTimer, Signal
 from PySide6.QtGui import QFont, QKeySequence, QPalette, QShortcut
 from PySide6.QtWidgets import QHeaderView, QHBoxLayout, QLabel, QMessageBox, QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget
 
@@ -131,7 +131,12 @@ class RevisorSubtitulos(QWidget):
         if self.ruta and self.ruta in self.vigia_json.files():
             self.vigia_json.removePath(self.ruta)
         self.ruta = ruta
-        self.datos = archivos.leer_json(ruta) if ruta and os.path.exists(ruta) else None
+        self.datos = None
+        if ruta and os.path.exists(ruta):
+            try:
+                self.datos = archivos.leer_json(ruta)
+            except (OSError, ValueError):
+                self.datos = None
         if self.datos:
             self.vigia_json.addPath(ruta)
         self._llenar()
@@ -211,7 +216,13 @@ class RevisorSubtitulos(QWidget):
         if self.sucio:
             self.estado.setText("Claude ha cambiado el fichero mientras editabas: guarda o recarga.")
             return
-        self.datos = archivos.leer_json(ruta)
+        try:
+            nuevos = archivos.leer_json(ruta)
+        except (OSError, ValueError):
+            # fichero a medio escribir (vacío o inválido): se reintenta cuando vuelva a cambiar
+            QTimer.singleShot(500, lambda r=ruta: self._cambio_externo(r))
+            return
+        self.datos = nuevos
         self._llenar()
         self.vigia_json.addPath(ruta)                  # algunos editores reemplazan el fichero: volver a vigilarlo
         self.estado.setText("Recargado: Claude ha actualizado el fichero.")

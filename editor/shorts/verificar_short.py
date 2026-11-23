@@ -3,9 +3,12 @@
 verificar_short.py — Comprueba un Short FINAL contra la especificación del Short ideal aprobado por el usuario
 (editor/shorts/SHORT-IDEAL.md). Cada comprobación mide algo que puede fallar; no hay nada "a ojo".
 
-    python editor/shorts/verificar_short.py VIDEO.mp4 [--sin-subtitulos]   # OK/FALLA por punto; código de salida 1 si algo falla
+    python editor/shorts/verificar_short.py VIDEO.mp4 [--sin-subtitulos] [--plan fusion_plan.json]   # OK/FALLA por punto; código de salida 1 si algo falla
 
 --sin-subtitulos: para un paso intermedio (el Short montado, antes de subtitular.py quemar).
+--plan: compara la duración con la VOZ REAL conservada por el plan (tras apretar). Sin plan se usa una
+referencia genérica de 90 s, que da falsos positivos en vídeos con mucha narración y sin pausas: un Short
+largo pero sin muertos no es un fallo (medido en permisos 2026-11-23, 115 s de voz continua).
 
 Referencia: short_Entrar-Por-SSH-Sin-Saber-La-Contrasena_editado.mp4 (2026-11-19), que pasa todo.
 """
@@ -17,7 +20,7 @@ import sys
 import numpy as np
 
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..")))
-from nucleo import audio, formato, medios, series  # noqa: E402
+from nucleo import archivos, audio, cortes, formato, medios, series  # noqa: E402
 from nucleo.ffmpeg import FFMPEG, temporales_de  # noqa: E402
 
 PADTOP = formato.BANDA_CARA
@@ -27,6 +30,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("video")
     ap.add_argument("--sin-subtitulos", action="store_true")
+    ap.add_argument("--plan", help="plan de fusión: la duración se compara con la voz conservada, no con 90 s")
     args = ap.parse_args()
     v = args.video
     res = []
@@ -53,7 +57,21 @@ def main():
     chk(vs["width"] == 1080 and vs["height"] == 1920 and vs["r_frame_rate"] == "60/1", "formato",
         f"{vs['width']}x{vs['height']} @ {vs['r_frame_rate']} (debe ser 1080x1920 @ 60/1)")
     chk(bool(aus), "audio", "presente (voz del usuario)" if aus else "SIN audio")
-    chk(dur <= 90, "duración", f"{dur:.1f} s (referencia 73 s; un Short al grano no debería pasar de ~90 s)")
+    if args.plan:
+        plan = archivos.leer_json(args.plan)
+        tramos = plan["tramos"]
+        aj = plan.get("apretar") or {"pausa_max": 0.25, "margen_antes": 0.04, "margen_despues": 0.06}
+        if aj:
+            tramos = cortes.apretar(tramos, cortes.mascara_voz(plan["cara"]), aj["pausa_max"],
+                                    aj["margen_antes"], aj["margen_despues"])
+        esperado = sum(formato.cuantizar(t["a1"]) - formato.cuantizar(t["a0"]) for t in tramos)
+        chk(abs(dur - esperado) <= 1.0, "duración",
+            f"{dur:.1f} s frente a {esperado:.1f} s de voz conservada en el plan (≤ 1 s; la duración la manda "
+            f"lo narrado, no una cifra fija)")
+    else:
+        chk(dur <= 90, "duración",
+            f"{dur:.1f} s (referencia genérica 73 s; sin --plan se asume ~90 s. Si el vídeo tiene más voz "
+            f"narrada y no hay pausas, pasa --plan)")
 
     # banda de la cara: las filas 0-647 tienen imagen (cara) en todos los fotogramas
     f = medios.fotogramas_gris(v, 5, (formato.ANCHO, PADTOP, 0, 0), (108, PADTOP))
